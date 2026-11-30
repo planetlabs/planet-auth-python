@@ -35,7 +35,10 @@
     combined with those given to the root command, and take priority.  This
     lets `--auth-client-id` and `--auth-client-secret` complete a template
     profile selected with the root `--auth-profile` option.  `login` gains
-    the `--extra` option.
+    the `--extra` option.  A warning is logged when a login option overrides
+    an option given explicitly to the root command, and an info message when
+    it overrides a value from the environment, or results in a different
+    profile.  Secret values are never logged.
 - **Behavior changes**:
   - `login` no longer ignores the `--auth-profile` option given to the
     root command.
