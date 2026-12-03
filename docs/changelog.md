@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.3.3 - 2026-12-02
+- Remove unused optional dependencies.
+
 ## 2.3.2 - 2026-07-08
 - Increase default timeout for auth code flow callback listener.
 - Test updates and formatting related to upstream project changes.

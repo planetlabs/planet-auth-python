@@ -77,11 +77,6 @@ testsecurity = [
 dev = [
     "planet-auth[test, docs, build]",
 ]
-internal = [
-    # For Planet Engineering internal usage.  These are Planet internal packages,
-    # and will not be generally available.
-    "planet-auth-config >= 2.0.0",
-]
 
 [project.scripts]
 plauth = "planet_auth_utils.commands.cli.main:cmd_plauth"
