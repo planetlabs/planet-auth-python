@@ -17,6 +17,7 @@ import os
 import pathlib
 import stat
 import subprocess
+import tempfile
 import time
 from abc import ABC, abstractmethod
 from enum import Enum
@@ -149,10 +150,22 @@ class _SOPSAwareFilesystemObjectStorageProvider(ObjectStorageProvider):
     @staticmethod
     def _write_json(file_path: pathlib.Path, data: dict):
         auth_logger.debug(msg="Writing JSON data to cleartext file {}".format(file_path))
-        with open(file_path, mode="w", encoding="UTF-8") as file_w:
-            os.chmod(file_path, stat.S_IREAD | stat.S_IWRITE)
-            _no_none_data = {key: value for key, value in data.items() if value is not None}
-            file_w.write(json.dumps(_no_none_data, indent=2, sort_keys=True))
+        _no_none_data = {key: value for key, value in data.items() if value is not None}
+        serialized = json.dumps(_no_none_data, indent=2, sort_keys=True)
+        # Create a private temp file in the target directory and atomically replace
+        # so credentials are never exposed with default umask or truncated on failure.
+        fd, tmp_name = tempfile.mkstemp(dir=file_path.parent, prefix=f".{file_path.name}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, mode="w", encoding="UTF-8") as file_w:
+                file_w.write(serialized)
+            os.chmod(tmp_name, stat.S_IREAD | stat.S_IWRITE)
+            os.replace(tmp_name, file_path)
+        except BaseException:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
 
     @staticmethod
     def _write_json_sops(file_path: pathlib.Path, data: dict):
