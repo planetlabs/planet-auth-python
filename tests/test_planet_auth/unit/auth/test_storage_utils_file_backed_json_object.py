@@ -18,6 +18,7 @@ import json
 import os
 import pathlib
 import shutil
+import stat
 import tempfile
 import freezegun
 import unittest
@@ -306,6 +307,32 @@ class TestFileBackedJsonObject(unittest.TestCase):
         test_reader = Credential(data=None, file_path=test_path)
         test_reader.load()
         self.assertEqual(test_data, self._filter_spdata(test_reader.data()))
+
+    def test_save_preserves_existing_file_on_serialization_error(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            test_path = pathlib.Path(tmp_dir) / "save_test.json"
+            original_data = {"access_token": "valid_token"}
+            Credential(data=original_data, file_path=test_path).save()
+
+            broken = Credential(data={"access_token": object()}, file_path=test_path)
+            with self.assertRaises(TypeError):
+                broken.save()
+
+            self.assertEqual(original_data, json.loads(test_path.read_text(encoding="UTF-8")))
+            self.assertEqual([test_path], list(pathlib.Path(tmp_dir).iterdir()))
+
+    @unittest.skipIf(os.name == "nt", "POSIX file modes")
+    def test_save_creates_new_file_with_private_mode(self):
+        old_umask = os.umask(0)
+        try:
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                test_path = pathlib.Path(tmp_dir) / "save_test.json"
+                # Without the chmod, only the mode given at creation is left.
+                with unittest.mock.patch("planet_auth.storage_utils.os.chmod"):
+                    Credential(data={"access_token": "secret_token"}, file_path=test_path).save()
+                self.assertEqual(stat.S_IREAD | stat.S_IWRITE, stat.S_IMODE(test_path.stat().st_mode))
+        finally:
+            os.umask(old_umask)
 
     def test_getters_setters(self):
         test_path = pathlib.Path("/test/test_credential.json")
