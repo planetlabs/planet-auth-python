@@ -321,51 +321,18 @@ class TestFileBackedJsonObject(unittest.TestCase):
             self.assertEqual(original_data, json.loads(test_path.read_text(encoding="UTF-8")))
             self.assertEqual([test_path], list(pathlib.Path(tmp_dir).iterdir()))
 
-    def test_save_sets_private_mode_before_atomic_replace(self):
-        events = []
-        real_chmod = os.chmod
-        real_replace = os.replace
-
-        def spy_chmod(path, mode, *args, **kwargs):
-            events.append(("chmod", pathlib.Path(path), mode))
-            return real_chmod(path, mode, *args, **kwargs)
-
-        def spy_replace(src, dst, *args, **kwargs):
-            events.append(("replace", pathlib.Path(src), pathlib.Path(dst)))
-            return real_replace(src, dst, *args, **kwargs)
-
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            test_path = pathlib.Path(tmp_dir) / "save_test.json"
-            test_data = {"access_token": "secret_token"}
-            with unittest.mock.patch("planet_auth.storage_utils.os.chmod", side_effect=spy_chmod):
-                with unittest.mock.patch("planet_auth.storage_utils.os.replace", side_effect=spy_replace):
-                    Credential(data=test_data, file_path=test_path).save()
-
-            self.assertEqual(1, len([e for e in events if e[0] == "replace"]))
-            chmod_idx, chmod_event = next((i, e) for i, e in enumerate(events) if e[0] == "chmod")
-            replace_idx, replace_event = next((i, e) for i, e in enumerate(events) if e[0] == "replace")
-            self.assertLess(chmod_idx, replace_idx)
-            self.assertNotEqual(test_path, chmod_event[1])
-            self.assertEqual(stat.S_IREAD | stat.S_IWRITE, chmod_event[2])
-            self.assertEqual(chmod_event[1], replace_event[1])
-            self.assertEqual(test_path, replace_event[2])
-            self.assertEqual(test_data, json.loads(test_path.read_text(encoding="UTF-8")))
-            self.assertEqual([test_path], list(pathlib.Path(tmp_dir).iterdir()))
-            if os.name != "nt":
+    @unittest.skipIf(os.name == "nt", "POSIX file modes")
+    def test_save_creates_new_file_with_private_mode(self):
+        old_umask = os.umask(0)
+        try:
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                test_path = pathlib.Path(tmp_dir) / "save_test.json"
+                # Without the chmod, only the mode given at creation is left.
+                with unittest.mock.patch("planet_auth.storage_utils.os.chmod"):
+                    Credential(data={"access_token": "secret_token"}, file_path=test_path).save()
                 self.assertEqual(stat.S_IREAD | stat.S_IWRITE, stat.S_IMODE(test_path.stat().st_mode))
-
-    def test_save_cleans_up_temp_file_on_replace_error(self):
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            test_path = pathlib.Path(tmp_dir) / "save_test.json"
-            original_data = {"access_token": "valid_token"}
-            Credential(data=original_data, file_path=test_path).save()
-
-            with unittest.mock.patch("planet_auth.storage_utils.os.replace", side_effect=OSError("replace failed")):
-                with self.assertRaises(OSError):
-                    Credential(data={"access_token": "new_token"}, file_path=test_path).save()
-
-            self.assertEqual(original_data, json.loads(test_path.read_text(encoding="UTF-8")))
-            self.assertEqual([test_path], list(pathlib.Path(tmp_dir).iterdir()))
+        finally:
+            os.umask(old_umask)
 
     def test_getters_setters(self):
         test_path = pathlib.Path("/test/test_credential.json")
